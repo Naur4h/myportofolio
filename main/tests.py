@@ -1,16 +1,23 @@
-import os
-
-from django.test import TestCase
+from django.contrib.auth.models import User
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from main.forms import ProjectForm, ExperienceForm
 from main.models import Experience, Project
 
+TEST_STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
 
+
+@override_settings(STORAGES=TEST_STORAGES)
 class MainTest(TestCase):
     def setUp(self):
-        os.environ["EDIT_PASSWORD"] = "test-password"
+        self.owner = User.objects.create_superuser(
+            username="owner", password="test-password", email="owner@example.com",
+        )
+        self.client.force_login(self.owner)
         self.experience = Experience.objects.create(
             title="Asisten Dosen PBP",
             description="Membantu mahasiswa memahami pengembangan web.",
@@ -45,26 +52,28 @@ class MainTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "experience.html")
-        self.assertContains(response, self.experience.title)
-        self.assertContains(response, self.experience.description)
-        self.assertContains(response, "Part-Time")
-        self.assertContains(response, "Sedang berlangsung")
         self.assertContains(response, f'href="{reverse("main:show_main")}"')
 
-    def test_empty_experience_page(self):
-        Experience.objects.all().delete()
-        response = self.client.get(reverse("main:show_experience"))
+    def test_experience_json_data(self):
+        response = self.client.get(reverse("main:get_experience_json"))
 
-        self.assertContains(response, "Belum ada pengalaman yang ditambahkan.")
+        self.assertContains(response, "Asisten Dosen PBP")
+        self.assertContains(response, "Part-Time")
+        self.assertContains(response, '"is_ongoing": true')
+
+    def test_empty_experience_json(self):
+        Experience.objects.all().delete()
+        response = self.client.get(reverse("main:get_experience_json"))
+
+        self.assertEqual(response.json(), [])
 
     def test_completed_experience(self):
         self.experience.ended_at = timezone.now()
         self.experience.save()
-        response = self.client.get(reverse("main:show_experience"))
+        response = self.client.get(reverse("main:get_experience_json"))
 
         self.assertFalse(self.experience.is_ongoing)
-        self.assertContains(response, "Selesai")
-        self.assertNotContains(response, "Sedang berlangsung")
+        self.assertContains(response, '"is_ongoing": false')
 
     def test_create_project_page_is_accessible(self):
         response = self.client.get(reverse("main:create_project"))
@@ -77,7 +86,6 @@ class MainTest(TestCase):
             "title": "New Test Project",
             "description": "A project created via form submission.",
             "tech_stack": "Python, Django",
-            "edit_password": "test-password",
         })
 
         self.assertEqual(response.status_code, 302)
@@ -86,7 +94,6 @@ class MainTest(TestCase):
     def test_delete_project(self):
         response = self.client.post(
             reverse("main:delete_project", args=[self.project.id]),
-            {"edit_password": "test-password"},
         )
 
         self.assertEqual(response.status_code, 302)
@@ -105,12 +112,15 @@ class MainTest(TestCase):
 
         self.assertContains(response, "Personal Portfolio Website")
 
-    def test_projects_page_search_shows_no_results_message(self):
+    def test_projects_page_has_search_and_empty_state(self):
         response = self.client.get(
             reverse("main:show_projects"), {"title": "NonexistentProject"}
         )
 
-        self.assertContains(response, "Tidak ada proyek dengan nama tersebut.")
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "projects.html")
+        self.assertContains(response, 'id="search-input"')
+        self.assertContains(response, "Belum ada proyek yang ditambahkan atau ditemukan.")
 
     def test_create_experience_page_is_accessible(self):
         response = self.client.get(reverse("main:create_experience"))
@@ -123,7 +133,6 @@ class MainTest(TestCase):
             "title": "New Experience",
             "description": "Created via form submission.",
             "category": "volunteer",
-            "edit_password": "test-password",
         })
 
         self.assertEqual(response.status_code, 302)
@@ -144,7 +153,6 @@ class MainTest(TestCase):
                 "title": "Updated Title",
                 "description": self.experience.description,
                 "category": self.experience.category,
-                "edit_password": "test-password",
             },
         )
 
@@ -155,7 +163,6 @@ class MainTest(TestCase):
     def test_delete_experience(self):
         response = self.client.post(
             reverse("main:delete_experience", args=[self.experience.id]),
-            {"edit_password": "test-password"},
         )
 
         self.assertEqual(response.status_code, 302)
