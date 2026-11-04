@@ -334,4 +334,70 @@ Debouncing menunda request sampai pengguna berhenti mengetik selama waktu terten
 
 XSS adalah serangan dengan memasukkan kode HTML atau JavaScript berbahaya ke halaman web. Data dari Django template biasanya sudah di-escape otomatis, tetapi data yang dimasukkan ke `innerHTML` melalui JavaScript perlu di-escape secara manual. Karena itu, pada project ini saya menggunakan escaping di JavaScript dan `strip_tags` pada `ExperienceForm` sebagai proteksi tambahan.
 
+# Tugas 6
 
+## Deskripsi Proyek
+
+Melanjutkan Tutorial 7 (DRF untuk Projects), pada Tugas 6 saya menerapkan pola yang sama pada bagian **Experience**. Experience memiliki API di `/api/v1/experience/` dengan `ExperienceSerializer`, permission class `IsPortfolioOwnerOrEditorOrReadOnly`, dan API view berbasis fungsi dengan `@api_view` serta `SessionAuthentication`.
+
+Hak akses keempat peran dari Tugas 4 tetap berlaku di API. Pengunjung hanya dapat membaca. Pengguna biasa dapat membaca dan memberi star. Editor dapat PUT/PATCH tetapi tidak dapat membuat atau menghapus. Pemilik portofolio (superuser) dapat membuat, mengubah, dan menghapus.
+
+Karena Experience belum memiliki relasi star dari Tugas 4, saya menambahkan `starred_by` (`ManyToManyField` ke User) beserta migrasinya. Halaman Experience kini menampilkan, mencari, menambah, mengedit (modal edit baru), memberi star, dan menghapus data lewat API tanpa reload. Pesan error 400 dan 403 ditampilkan lewat toast, dan setiap request yang mengubah data membawa header `X-CSRFToken`.
+
+## Endpoint
+
+| Method | URL | Keterangan | Akses |
+|---|---|---|---|
+| GET, POST | `/api/v1/experience/` | Daftar (dengan `?title=`) dan tambah | Baca: semua. Tambah: superuser |
+| GET, PUT, PATCH, DELETE | `/api/v1/experience/<uuid>/` | Detail, ubah, hapus | Baca: semua. Ubah: Editor dan superuser. Hapus: superuser |
+| POST | `/api/v1/experience/<uuid>/star/` | Star/unstar | Pengguna yang login |
+
+## Struktur Halaman
+
+* Profile
+* Projects → AJAX lewat API Tutorial 7
+* Experience → AJAX lewat API baru (tampil, cari, tambah, edit, star, hapus)
+* Login / Register / Logout
+
+## Weekly Progress
+
+**2-3 November 2026**
+
+* Menyelesaikan Tutorial 7: `ProjectSerializer`, `IsPortfolioOwnerOrReadOnly`, API view daftar, detail, dan star, integrasi AJAX di halaman Projects, serta 13 test dengan `APITestCase`.
+* Menyesuaikan kode tutorial dengan model saya (primary key integer, field `code_url`, `demo_url`, dan `thumbnail`) dan memperbarui test lama.
+
+**3-4 November 2026**
+
+* Menambahkan `starred_by` pada Experience dan migrasinya.
+* Membuat `ExperienceSerializer` dan memindahkan logika star ke mixin bersama agar tidak duplikat.
+* Menambahkan permission class yang mengizinkan Editor melakukan PUT/PATCH, serta API view dan URL untuk Experience.
+* Mengubah halaman Experience agar memakai API, menambahkan modal edit, dan menampilkan error API lewat toast.
+* Menulis test untuk setiap peran, validasi, star, dan CSRF.
+
+## AI Disclosure & Usage
+
+Pada Tugas 6, saya menggunakan Claude sebagai pemandu langkah demi langkah. Bagian yang dibantu AI meliputi struktur serializer, permission class, API view, penulisan test `APITestCase`, dan integrasi `fetch()` di halaman. Saya mengirim error yang muncul, lalu memperbaikinya bersama.
+
+Contoh prompt yang saya gunakan:
+
+**Prompt:** (menempel error) `ModuleNotFoundError: No module named 'rest_framework'`
+**Claude:** Menjelaskan bahwa environment yang aktif belum memiliki DRF dan meminta saya memeriksa `requirements.txt`.
+
+**Prompt:** (menempel hasil `python manage.py test main`)
+**Claude:** Menjelaskan bahwa error `Missing staticfiles manifest entry` berasal dari konfigurasi static saya, lalu menyarankan `override_settings` pada test.
+
+Kode dari AI tidak selalu langsung cocok. Contohnya, tutorial memakai UUID dan field `project_url`, sedangkan model saya memakai id integer dan `code_url`/`demo_url`. Saya menyesuaikannya sendiri. Saya juga menjalankan setiap uji secara manual (Browsable API, Console, dan halaman web) untuk memastikan perilakunya benar, termasuk memastikan bahwa data proyek asli saya tidak berubah saat pengujian.
+
+Keterbatasan yang saya temui: AI dapat menyarankan langkah yang kurang sesuai dengan kondisi laptop saya, misalnya perintah untuk PowerShell padahal saya memakai Command Prompt, atau contoh yang tidak sesuai dengan struktur project saya. Karena itu, saya tetap perlu membaca pesan error dan memahami alurnya.
+
+## Pertanyaan Reflektif
+
+### Tugas 6
+
+1. REST (Representational State Transfer) adalah gaya arsitektur untuk API. Resource diidentifikasi oleh URL berbentuk kata benda (misalnya `/api/v1/experience/<id>/`), aksi dinyatakan lewat HTTP method (GET, POST, PUT, PATCH, DELETE), tiap request berdiri sendiri (stateless), dan hasilnya memakai status HTTP yang bermakna, misalnya 201 untuk data baru, 204 setelah hapus, 400 untuk input salah, 403 untuk ditolak, dan 404 untuk tidak ditemukan. Mengembalikan JSON saja belum cukup. Endpoint lama saya seperti `/projects/<id>/delete/` dan `/experience/add-ajax/` memang mengembalikan JSON, tetapi aksinya ditaruh di URL dan memakai POST untuk hampir semuanya, sehingga tidak mengikuti konvensi resource dan method. PUT mengganti seluruh resource sehingga semua field wajib dikirim (di test saya, PUT tanpa field lengkap menghasilkan 400), sedangkan PATCH hanya mengubah field yang dikirim. PATCH cocok ketika Editor hanya memperbaiki judul pengalaman, dan PUT cocok ketika seluruh isi data diganti dengan versi baru.
+
+2. Serializer menerjemahkan objek model menjadi tipe data yang dapat dikirim sebagai JSON, dan sebaliknya memvalidasi data masuk sebelum disimpan. Dibandingkan merakit dictionary manual dengan `JsonResponse` seperti pada Tutorial 5, serializer lebih unggul karena satu definisi dipakai untuk output dan input, field ditulis eksplisit sehingga data sensitif tidak ikut bocor, validasi dan pembersihan teks terpusat di `validate_<field>` (termasuk `strip_tags`), format error 400 seragam, field hasil perhitungan seperti `star_count` dan `is_starred` dibuat read-only, dan konversi tipe seperti UUID dan tanggal ditangani otomatis. Di proyek ini, logika star juga cukup ditulis sekali lewat mixin dan dipakai oleh dua serializer.
+
+3. Autentikasi memeriksa siapa pengguna (di proyek ini `SessionAuthentication` membaca sesi login dari cookie), sedangkan otorisasi memeriksa apa yang boleh dilakukan pengguna itu (di sini permission class seperti `IsPortfolioOwnerOrEditorOrReadOnly`). Hak akses harus diperiksa di server karena menyembunyikan tombol hanya mengubah tampilan. Siapa pun tetap dapat mengirim request langsung lewat `fetch()` di Console, Browsable API, atau alat lain. Saya membuktikannya dengan mengirim DELETE tanpa login dari Console dan test yang memeriksa isi database tidak berubah. Server menolak dengan 403, sedangkan tombolnya sendiri tidak pernah terlihat.
+
+4. Dengan `SessionAuthentication`, browser otomatis menyertakan cookie sesi pada setiap request ke domain tersebut, termasuk request yang dipicu oleh situs lain. Tanpa token CSRF, situs jahat dapat membuat browser korban yang sedang login mengirim POST, PATCH, atau DELETE tanpa sepengetahuan korban. Token di header `X-CSRFToken` membuktikan bahwa request berasal dari halaman yang dapat membaca cookie `csrftoken` milik situs yang sama, sesuatu yang tidak dimiliki situs lain. Test dengan `force_authenticate` tidak cukup karena metode itu melewati proses autentikasi sesi, sehingga pemeriksaan CSRF tidak ikut berjalan. Test tersebut tetap lolos meskipun perlindungan CSRF rusak. Karena itu saya memakai `APIClient(enforce_csrf_checks=True)` dan `.login()` untuk membuktikan bahwa POST tanpa token ditolak (403) dan POST dengan token berhasil (201).
