@@ -4,6 +4,7 @@ from django.contrib.auth.models import Group, User
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase
 
 from main.models import Experience, Project
@@ -53,12 +54,55 @@ class ProjectAPITest(APITestCase):
     def test_guest_and_visitor_cannot_write(self):
         for user in (None, self.visitor):
             self.client.force_authenticate(user=user)
-            self.assertEqual(self.client.post(self.list_url, self.payload, format="json").status_code, 403)
-            self.assertEqual(self.client.patch(self.detail_url, {"title": "Changed"}, format="json").status_code, 403)
-            self.assertEqual(self.client.delete(self.detail_url).status_code, 403)
+            expected_status = (
+                status.HTTP_401_UNAUTHORIZED
+                if user is None
+                else status.HTTP_403_FORBIDDEN
+            )
+            self.assertEqual(
+                self.client.post(
+                    self.list_url, self.payload, format="json",
+                ).status_code,
+                expected_status,
+            )
+            self.assertEqual(
+                self.client.patch(
+                    self.detail_url, {"title": "Changed"}, format="json",
+                ).status_code,
+                expected_status,
+            )
+            self.assertEqual(
+                self.client.delete(self.detail_url).status_code,
+                expected_status,
+            )
         self.assertEqual(Project.objects.count(), 1)
         self.project.refresh_from_db()
         self.assertEqual(self.project.title, "Portfolio")
+
+    def test_token_login_authenticated_create_and_logout(self):
+        token_url = reverse("api:api_token_auth")
+        logout_url = reverse("api:api_logout")
+        login = self.client.post(
+            token_url,
+            {"username": "owner", "password": "test-password"},
+            format="json",
+        )
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        key = login.data["token"]
+        self.assertTrue(Token.objects.filter(key=key, user=self.owner).exists())
+
+        token_client = APIClient()
+        token_client.credentials(HTTP_AUTHORIZATION=f"Token {key}")
+        created = token_client.post(self.list_url, self.payload, format="json")
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+
+        logout = token_client.post(logout_url)
+        self.assertEqual(logout.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Token.objects.filter(key=key).exists())
+        self.assertEqual(
+            token_client.post(self.list_url, self.payload, format="json").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
 
     def test_owner_can_create(self):
         self.client.force_authenticate(user=self.owner)
