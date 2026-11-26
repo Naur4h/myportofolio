@@ -26,7 +26,7 @@ SECRET_KEY = 'django-insecure-9_qz(1o&2^5_ipyay0^3@ddca$wd__qz^fhcw+guxqlgck34w8
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "naurah-claradinda-myportofolio.pws.cs.ui.ac.id"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2", "naurah-claradinda-myportofolio.pws.cs.ui.ac.id"]
 CSRF_TRUSTED_ORIGINS = [
     "https://naurah-claradinda-myportofolio.pws.cs.ui.ac.id",
 ]
@@ -60,7 +60,13 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_ALL_ORIGINS = not PRODUCTION
+if PRODUCTION:
+    CORS_ALLOWED_ORIGINS = [
+        origin.strip()
+        for origin in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',')
+        if origin.strip()
+    ]
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
